@@ -31,7 +31,7 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
    fi
    len="${CONTENT_LENGTH:-0}"
    [ "$len" -gt 4096 ] 2>/dev/null && len=4096
-   body="$(head -c "$len" 2>/dev/null)"
+   body="$(dd bs=1 count="$len" 2>/dev/null)"
    a="$(param a "$body")"
    case "$a" in
       start|stop|restart)

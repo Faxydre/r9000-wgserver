@@ -10,7 +10,7 @@
 #         wgserver.sh set <port> <endpoint> <reseau ex 10.21.36.0/24>
 
 PATH=/bin:/sbin:/usr/bin:/usr/sbin
-VERSION="3"
+VERSION="4"
 DEV="wg1"
 DIR="/opt/wgserver"
 PEERS="$DIR/peers"
@@ -164,6 +164,14 @@ write_wgconf() {
    echo "$f"
 }
 
+# Recharge toute la configuration des clients sans couper l'interface
+resync() {
+   ip link show "$DEV" >/dev/null 2>&1 || return 0
+   conf="$(write_wgconf)"
+   wg setconf "$DEV" "$conf"
+   rm -f "$conf"
+}
+
 start() {
    init
    load_settings
@@ -203,7 +211,7 @@ next_ip() {
    load_settings
    i=2
    while [ $i -le 254 ]; do
-      if ! cat "$PEERS"/*.ip 2>/dev/null | grep -qx "$NETBASE.$i"; then echo "$NETBASE.$i"; return 0; fi
+      if ! cat "$PEERS"/*.ip 2>/dev/null | awk -v ip="$NETBASE.$i" '$0==ip {f=1} END {exit !f}'; then echo "$NETBASE.$i"; return 0; fi
       i=$((i+1))
    done
    return 1
@@ -245,9 +253,7 @@ add() {
    echo "$ip" >"$PEERS/$n.ip"
    echo "$keep $full" >"$PEERS/$n.opt"
    make_client_conf "$n" "$keep" "$full"
-   if ip link show "$DEV" >/dev/null 2>&1; then
-      wg set "$DEV" peer "$(cat "$PEERS/$n.pub")" preshared-key "$PEERS/$n.psk" allowed-ips "$ip/32"
-   fi
+   resync
    logit "Client ajoute : $n ($ip)"
    echo "OK: client $n cree ($ip)"
 }
@@ -256,10 +262,9 @@ del() {
    n="$1"
    valid_name "$n" || { echo "ERREUR: nom invalide"; return 1; }
    [ -f "$PEERS/$n.pub" ] || { echo "ERREUR: client $n introuvable"; return 1; }
-   if ip link show "$DEV" >/dev/null 2>&1; then
-      wg set "$DEV" peer "$(cat "$PEERS/$n.pub")" remove
-   fi
    rm -f "$PEERS/$n".*
+   load_settings
+   resync
    logit "Client supprime : $n"
    echo "OK: client $n supprime"
 }
