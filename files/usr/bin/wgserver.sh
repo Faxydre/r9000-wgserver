@@ -10,7 +10,7 @@
 #         wgserver.sh set <port> <endpoint> <reseau ex 10.21.36.0/24>
 
 PATH=/bin:/sbin:/usr/bin:/usr/sbin
-VERSION="2"
+VERSION="3"
 DEV="wg1"
 DIR="/opt/wgserver"
 PEERS="$DIR/peers"
@@ -25,7 +25,7 @@ logit() {
 # Reglages
 # ---------------------------------------------------------------------------
 load_settings() {
-   PORT="51820"; NET="10.21.36.0/24"; ENDPOINT=""
+   PORT="51820"; NET="10.21.40.0/24"; ENDPOINT=""
    [ -f "$SETTINGS" ] && . "$SETTINGS"
    [ -z "$ENDPOINT" ] && ENDPOINT="$(config get sysDNSHost 2>/dev/null)"
    NETADDR="${NET%/*}"
@@ -38,6 +38,22 @@ valid_name()     { echo "$1" | grep -qE '^[A-Za-z0-9_-]{1,32}$'; }
 valid_port()     { echo "$1" | grep -qE '^[0-9]{1,5}$' && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
 valid_host()     { echo "$1" | grep -qE '^[A-Za-z0-9.-]{1,253}$'; }
 valid_net24()    { echo "$1" | grep -qE '^(10|172|192)\.[0-9]{1,3}\.[0-9]{1,3}\.0/24$'; }
+
+# Reseau deja utilise par une autre interface (ex. tun0 du serveur OpenVPN) ?
+net_conflict() {
+   ip route 2>/dev/null | grep "^$1 " | grep -v " dev $DEV " | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -n1
+}
+
+# Premier reseau 10.x.y.0/24 libre, a partir de 10.21.40.0/24
+free_net() {
+   i=40
+   while [ $i -le 250 ]; do
+      c="10.21.$i.0/24"
+      [ -z "$(net_conflict "$c")" ] && ! ip route 2>/dev/null | grep -q "^$c " && { echo "$c"; return; }
+      i=$((i+1))
+   done
+   echo "10.99.0.0/24"
+}
 
 mask2prefix() {
    echo "$1" | awk -F. '{ n=0; for (i=1;i<=4;i++) { b=$i; while (b>0) { n+=b%2; b=int(b/2) } } print n }'
@@ -74,7 +90,7 @@ init() {
       wg pubkey <"$DIR/server.key" >"$DIR/server.pub"
       logit "Cles du serveur generees"
    fi
-   [ -f "$SETTINGS" ] || printf 'PORT="51820"\nNET="10.21.36.0/24"\nENDPOINT=""\n' >"$SETTINGS"
+   [ -f "$SETTINGS" ] || printf 'PORT="51820"\nNET="%s"\nENDPOINT=""\n' "$(free_net)" >"$SETTINGS"
 }
 
 # ---------------------------------------------------------------------------
@@ -154,6 +170,12 @@ start() {
    if ! lsmod | grep -q '^wireguard'; then
       ko="$(ls /lib/modules/*/wireguard.ko 2>/dev/null | head -n1)"
       [ -n "$ko" ] && insmod "$ko"
+   fi
+   cf="$(net_conflict "$NET")"
+   if [ -n "$cf" ]; then
+      logit "ERREUR : le reseau $NET est deja utilise par $cf. Choisis un autre reseau dans la page."
+      echo "ERREUR: le reseau $NET est deja utilise par $cf (choisis un autre reseau)"
+      return 1
    fi
    ip link show "$DEV" >/dev/null 2>&1 || ip link add dev "$DEV" type wireguard || { logit "ERREUR : creation de $DEV impossible"; return 1; }
    ip address flush dev "$DEV" 2>/dev/null
@@ -253,13 +275,21 @@ set_settings() {
    valid_port "$p" || { echo "ERREUR: port invalide"; return 1; }
    valid_host "$e" || { echo "ERREUR: adresse publique invalide"; return 1; }
    valid_net24 "$nt" || { echo "ERREUR: reseau invalide (format attendu : 10.x.y.0/24)"; return 1; }
+   cf="$(net_conflict "$nt")"
+   [ -n "$cf" ] && { echo "ERREUR: le reseau $nt est deja utilise par $cf"; return 1; }
    load_settings
-   if [ "$nt" != "$NET" ] && ls "$PEERS"/*.pub >/dev/null 2>&1; then
-      echo "ERREUR: impossible de changer de reseau tant qu'il existe des clients"; return 1
-   fi
    running=0; ip link show "$DEV" >/dev/null 2>&1 && running=1
    [ $running -eq 1 ] && stop
    umask 077
+   if [ "$nt" != "$NET" ]; then
+      # Renumerotation des clients : meme dernier octet, nouveau reseau (cles conservees)
+      nb="${nt%/*}"; nb="${nb%.*}"
+      for f in "$PEERS"/*.ip; do
+         [ -f "$f" ] || continue
+         o="$(cat "$f")"; echo "$nb.${o##*.}" >"$f"
+      done
+      renum=" - adresses des clients changees : renvoie-leur leur fichier ou QR code"
+   fi
    printf 'PORT="%s"\nNET="%s"\nENDPOINT="%s"\n' "$p" "$nt" "$e" >"$SETTINGS"
    # Regenerer les fichiers clients (port ou adresse publique modifies)
    for f in "$PEERS"/*.opt; do
@@ -268,7 +298,7 @@ set_settings() {
       make_client_conf "$n" "$1" "$2"
    done
    [ $running -eq 1 ] && start
-   echo "OK: reglages enregistres"
+   echo "OK: reglages enregistres$renum"
 }
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ Ajoute un **serveur WireGuard** au R9000 sous firmware Voxel, avec une page dans
 **Kamoj** du module complémentaire de kamoj.
 
 - Interface `wg1`, indépendante du client WireGuard de kamoj (`wg0`)
-- Réseau du tunnel par défaut : `10.21.36.0/24` (serveur en `.1`)
+- Réseau du tunnel par défaut : `10.21.40.0/24 (choisi automatiquement pour ne pas chevaucher le serveur OpenVPN)` (serveur en `.1`)
 - Règles de pare-feu réappliquées automatiquement par `net-wall` (`/opt/scripts/firewall-start-wgserver.sh`)
 - Page web : état, démarrer / arrêter, réglages, création de clients avec fichier `.conf` et QR code
 

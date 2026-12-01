@@ -41,7 +41,7 @@ pre { background: #f6f6f6; padding: 8px; font-size: 12px; }
 <h2>Réglages</h2>
 <div class="row"><label>Port UDP</label><input type="text" id="port"></div>
 <div class="row"><label>Adresse publique (DNS dynamique)</label><input type="text" id="endpoint" placeholder="exemple.mynetgear.com"></div>
-<div class="row"><label>Réseau du tunnel</label><input type="text" id="net"> <span class="hint">serveur = .1 ; non modifiable s'il existe des clients</span></div>
+<div class="row"><label>Réseau du tunnel</label><input type="text" id="net"> <span class="hint">serveur = .1 ; doit être différent du réseau du serveur OpenVPN</span></div>
 <div class="row"><label>Réseau local partagé</label><span id="lan"></span></div>
 <button onclick="saveSettings()">Enregistrer les réglages</button>
 <div class="hint">La Livebox doit rediriger ce port <b>UDP</b> vers le R9000, comme pour OpenVPN. Les fichiers des clients existants sont régénérés automatiquement : renvoie-les aux appareils si tu changes le port ou l'adresse.</div>
