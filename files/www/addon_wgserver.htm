@@ -86,7 +86,7 @@ function post(params, cb) {
   x.onreadystatechange = function () {
     if (x.readyState !== 4) return;
     var r;
-    try { r = JSON.parse(x.responseText); } catch (e) { r = { ok: false, msg: 'ERREUR: réponse inattendue du routeur' }; }
+    try { r = JSON.parse(x.responseText); } catch (e) { r = { ok: false, msg: 'ERREUR: réponse inattendue du routeur (HTTP ' + x.status + ') : ' + x.responseText.replace(/\s+/g, ' ').substring(0, 200) }; }
     show(r.msg);
     if (cb) cb(r);
     load();

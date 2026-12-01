@@ -17,7 +17,7 @@ reply() {
 }
 
 json_msg() {
-   msg="$(echo "$1" | tr -d '"\\' | tr '\n' ' ')"
+   msg="$(echo "$1" | tr '\n\r\t' '   ' | tr -d '"\\' | tr -cd ' -~\200-\377')"
    case "$1" in OK*) ok=true ;; *) ok=false ;; esac
    reply "application/json"
    printf '{"ok":%s,"msg":"%s"}\n' "$ok" "$msg"

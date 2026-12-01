@@ -10,7 +10,7 @@
 #         wgserver.sh set <port> <endpoint> <reseau ex 10.21.36.0/24>
 
 PATH=/bin:/sbin:/usr/bin:/usr/sbin
-VERSION="1"
+VERSION="2"
 DEV="wg1"
 DIR="/opt/wgserver"
 PEERS="$DIR/peers"
