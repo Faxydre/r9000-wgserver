@@ -19,6 +19,16 @@ La même commande sert pour les mises à jour (clés et clients conservés).
 Puis : **Kamoj Menu > WireGuard Server**, et redirection du port UDP (51820 par défaut)
 de la box vers le R9000.
 
+## Après une mise à jour du firmware Voxel
+
+Le flash efface les fichiers ajoutés (comme pour le module de kamoj). Réinstaller d'abord
+le module de kamoj, puis relancer la commande d'installation ci-dessus.
+
+Si une clé USB est branchée, les clés et les clients sont sauvegardés automatiquement dans
+`wgserver-backup.tar.gz` à la racine de la clé, et restaurés à la réinstallation : les
+appareils n'ont rien à reconfigurer. Cette sauvegarde contient des clés privées ; si la clé
+USB est partagée sur le réseau (ReadyShare), elle est lisible par les appareils du réseau local.
+
 ## Désinstallation
 
 ```sh

@@ -10,12 +10,37 @@
 #         wgserver.sh set <port> <endpoint> <reseau ex 10.21.36.0/24>
 
 PATH=/bin:/sbin:/usr/bin:/usr/sbin
-VERSION="4"
+VERSION="5"
 DEV="wg1"
 DIR="/opt/wgserver"
 PEERS="$DIR/peers"
 SETTINGS="$DIR/settings"
 LOG="/var/log/wgserver.log"
+
+# Cle USB : premier support monte, sauvegarde dans <usb>/wgserver-backup.tar.gz
+usb_dir() {
+   for d in /tmp/mnt/sd*; do
+      [ -d "$d" ] && [ -w "$d" ] && { echo "$d"; return 0; }
+   done
+   return 1
+}
+
+backup() {
+   u="$(usb_dir)" || return 0
+   [ -d "$DIR" ] || return 0
+   tar czf "$u/wgserver-backup.tar.gz.tmp" -C /opt wgserver 2>/dev/null \
+      && mv -f "$u/wgserver-backup.tar.gz.tmp" "$u/wgserver-backup.tar.gz" && sync
+   logit "Sauvegarde : $u/wgserver-backup.tar.gz"
+}
+
+# Restaure /opt/wgserver depuis la cle USB s'il a disparu (apres un flash du firmware)
+restore() {
+   [ -s "$DIR/server.key" ] && return 0
+   u="$(usb_dir)" || return 0
+   [ -s "$u/wgserver-backup.tar.gz" ] || return 0
+   mkdir -p /opt && tar xzf "$u/wgserver-backup.tar.gz" -C /opt && logit "Restauration depuis $u/wgserver-backup.tar.gz"
+   [ -s "$DIR/server.key" ] && echo "OK: cles et clients restaures depuis la cle USB"
+}
 
 logit() {
    echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null
@@ -84,13 +109,16 @@ wan_if() {
 # ---------------------------------------------------------------------------
 init() {
    umask 077
+   restore
    mkdir -p "$PEERS"
    if [ ! -s "$DIR/server.key" ]; then
       wg genkey >"$DIR/server.key"
       wg pubkey <"$DIR/server.key" >"$DIR/server.pub"
       logit "Cles du serveur generees"
+      newkeys=1
    fi
    [ -f "$SETTINGS" ] || printf 'PORT="51820"\nNET="%s"\nENDPOINT=""\n' "$(free_net)" >"$SETTINGS"
+   [ "$newkeys" = "1" ] && backup
 }
 
 # ---------------------------------------------------------------------------
@@ -255,6 +283,7 @@ add() {
    make_client_conf "$n" "$keep" "$full"
    resync
    logit "Client ajoute : $n ($ip)"
+   backup
    echo "OK: client $n cree ($ip)"
 }
 
@@ -266,6 +295,7 @@ del() {
    load_settings
    resync
    logit "Client supprime : $n"
+   backup
    echo "OK: client $n supprime"
 }
 
@@ -303,6 +333,7 @@ set_settings() {
       make_client_conf "$n" "$1" "$2"
    done
    [ $running -eq 1 ] && start
+   backup
    echo "OK: reglages enregistres$renum"
 }
 
@@ -313,8 +344,13 @@ status() {
    load_settings
    running=false; ip link show "$DEV" >/dev/null 2>&1 && running=true
    dump="$( [ "$running" = "true" ] && wg show "$DEV" dump 2>/dev/null | tail -n +2)"
-   printf '{"version":"%s","running":%s,"port":"%s","net":"%s","endpoint":"%s","server_ip":"%s","lan":"%s","now":%s,"server_pub":"%s","peers":[' \
-      "$VERSION" "$running" "$PORT" "$NET" "$ENDPOINT" "$SERVER_IP" "$(lan_cidr)" "$(date +%s)" "$(cat "$DIR/server.pub" 2>/dev/null)"
+   bk=""
+   if u="$(usb_dir)" && [ -s "$u/wgserver-backup.tar.gz" ]; then
+      d="$(date -r "$u/wgserver-backup.tar.gz" '+%d/%m/%Y %H:%M' 2>/dev/null)"
+      bk="$u/wgserver-backup.tar.gz${d:+ ($d)}"
+   fi
+   printf '{"backup":"%s","version":"%s","running":%s,"port":"%s","net":"%s","endpoint":"%s","server_ip":"%s","lan":"%s","now":%s,"server_pub":"%s","peers":[' \
+      "$bk" "$VERSION" "$running" "$PORT" "$NET" "$ENDPOINT" "$SERVER_IP" "$(lan_cidr)" "$(date +%s)" "$(cat "$DIR/server.pub" 2>/dev/null)"
    first=1
    for p in "$PEERS"/*.pub; do
       [ -f "$p" ] || continue
@@ -340,6 +376,8 @@ case "$1" in
    fw)      fw ;;
    fw_del)  fw_del ;;
    init)    init ;;
+   backup)  backup; echo "OK: sauvegarde faite" ;;
+   restore) restore ;;
    add)     add "$2" "$3" "$4" ;;
    del)     del "$2" ;;
    conf)    conf "$2" ;;
