@@ -11,7 +11,7 @@ Ajoute un **serveur WireGuard** au R9000 sous firmware Voxel, avec une page dans
 ## Installation (telnet ou SSH sur le routeur)
 
 ```sh
-curl -fksL https://raw.githubusercontent.com/Faxydre/r9000-wgserver/main/install.sh | sh
+curl -fksL https://raw.githubusercontent.com/Faxydre/r9000-wgserver/main/install.sh?t=$(date +%s) | sh
 ```
 
 La même commande sert pour les mises à jour (clés et clients conservés).

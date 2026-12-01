@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 if [ ! -d "$HERE/files" ]; then
    say "Telechargement du paquet..."
    cd /tmp && rm -rf /tmp/wgserver /tmp/wgserver.tar.gz
-   curl -fksL -o /tmp/wgserver.tar.gz "$REPO_TGZ" || { say "ERREUR : telechargement impossible"; exit 1; }
+   curl -fksL -o /tmp/wgserver.tar.gz "$REPO_TGZ?t=$(date +%s)" || { say "ERREUR : telechargement impossible"; exit 1; }
    tar xzf /tmp/wgserver.tar.gz -C /tmp || { say "ERREUR : archive illisible"; exit 1; }
    exec sh /tmp/wgserver/install.sh "$@"
 fi
@@ -46,5 +46,6 @@ fi
 rm -f /opt/wgserver/disabled
 /usr/bin/wgserver.sh restart
 
+say "Version installee : $(cat /opt/wgserver.version 2>/dev/null)"
 say "Termine. Menu Kamoj > WireGuard Server (ou http://$(config get lan_ipaddr)/addon_wgserver.htm)."
 say "Pense a rediriger le port UDP $(. /opt/wgserver/settings; echo "$PORT") de la Livebox vers le R9000."
