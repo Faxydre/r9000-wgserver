@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Serveur WireGuard</title>
+<script src="wgserver_qrcode.js"></script>
+<style>
+body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #222; margin: 10px; }
+h2 { color: #5a2d82; border-bottom: 2px solid #5a2d82; padding-bottom: 4px; margin: 18px 0 8px; font-size: 16px; }
+h1 { font-size: 20px; margin: 0 0 6px; color: #5a2d82; }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 10px; font-weight: bold; color: #fff; }
+.on { background: #2e8b3a; } .off { background: #b33; }
+button { background: #5a2d82; color: #fff; border: 0; border-radius: 4px; padding: 6px 12px; margin: 2px; cursor: pointer; font-size: 13px; }
+button.sec { background: #777; } button.danger { background: #b33; }
+button:disabled { opacity: .5; cursor: default; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid #ddd; padding: 6px 5px; text-align: left; vertical-align: middle; }
+th { background: #f1ecf6; }
+input[type=text] { padding: 4px; width: 230px; }
+label { display: inline-block; min-width: 190px; }
+.row { margin: 6px 0; }
+.hint { color: #666; font-size: 12px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+#msg { margin: 8px 0; padding: 6px 8px; border-radius: 4px; display: none; }
+#msg.ok { background: #e3f4e5; display: block; } #msg.err { background: #fbe3e3; display: block; }
+#qrbox { display: none; margin-top: 10px; padding: 10px; border: 1px solid #ccc; border-radius: 6px; width: max-content; }
+pre { background: #f6f6f6; padding: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Serveur WireGuard <span id="state" class="badge off">…</span></h1>
+<div class="hint">Interface <b>wg1</b> — indépendante du client WireGuard de kamoj (wg0). Version <span id="ver"></span>.</div>
+<div id="msg"></div>
+
+<h2>Contrôle</h2>
+<button onclick="act('start')">Démarrer</button>
+<button onclick="act('restart')" class="sec">Redémarrer</button>
+<button onclick="act('stop')" class="danger">Arrêter</button>
+<div class="hint">Arrêter le serveur le désactive aussi au démarrage du routeur, jusqu'au prochain « Démarrer ».</div>
+
+<h2>Réglages</h2>
+<div class="row"><label>Port UDP</label><input type="text" id="port"></div>
+<div class="row"><label>Adresse publique (DNS dynamique)</label><input type="text" id="endpoint" placeholder="exemple.mynetgear.com"></div>
+<div class="row"><label>Réseau du tunnel</label><input type="text" id="net"> <span class="hint">serveur = .1 ; non modifiable s'il existe des clients</span></div>
+<div class="row"><label>Réseau local partagé</label><span id="lan"></span></div>
+<button onclick="saveSettings()">Enregistrer les réglages</button>
+<div class="hint">La Livebox doit rediriger ce port <b>UDP</b> vers le R9000, comme pour OpenVPN. Les fichiers des clients existants sont régénérés automatiquement : renvoie-les aux appareils si tu changes le port ou l'adresse.</div>
+
+<h2>Clients</h2>
+<table>
+<thead><tr><th>Nom</th><th>Adresse</th><th>État</th><th>Dernière connexion</th><th>Reçu / envoyé</th><th>Options</th><th></th></tr></thead>
+<tbody id="peers"><tr><td colspan="7">Chargement…</td></tr></tbody>
+</table>
+
+<div id="qrbox">
+<b id="qrtitle"></b><br>
+<div id="qr"></div>
+<div class="hint">Application WireGuard du téléphone : « + » puis « Scanner un code QR ».</div>
+<button class="sec" onclick="document.getElementById('qrbox').style.display='none'">Fermer</button>
+</div>
+
+<h2>Créer un fichier de configuration client</h2>
+<div class="row"><label>Nom de l'appareil</label><input type="text" id="newname" maxlength="32" placeholder="smartphone, laptop, mint-boulot, q920"></div>
+<div class="row"><label></label><input type="checkbox" id="newkeep"> Garder la connexion ouverte en permanence
+  <span class="hint">(à cocher pour un serveur joignable depuis la maison, ex. Q920)</span></div>
+<div class="row"><label></label><input type="checkbox" id="newfull"> Faire passer tout le trafic Internet par le VPN
+  <span class="hint">(sinon : seulement le réseau de la maison)</span></div>
+<button onclick="addPeer()">Créer le client</button>
+<div class="hint">Le fichier <b>.conf</b> se télécharge depuis la liste des clients. Il contient une clé privée : ne le partage pas.</div>
+
+<script>
+var data = null;
+
+function g(id) { return document.getElementById(id); }
+
+function show(m) {
+  var el = g('msg');
+  el.textContent = m;
+  el.className = (m.indexOf('OK') === 0) ? 'ok' : 'err';
+}
+
+function post(params, cb) {
+  var x = new XMLHttpRequest();
+  x.open('POST', 'cgi-bin/wgserver.cgi', true);
+  x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    var r;
+    try { r = JSON.parse(x.responseText); } catch (e) { r = { ok: false, msg: 'ERREUR: réponse inattendue du routeur' }; }
+    show(r.msg);
+    if (cb) cb(r);
+    load();
+  };
+  x.send(params);
+}
+
+function enc(s) { return encodeURIComponent(s); }
+
+function act(a) {
+  if (a === 'stop' && !confirm('Arrêter le serveur WireGuard ?')) return;
+  post('a=' + a);
+}
+
+function saveSettings() {
+  post('a=set&p=' + enc(g('port').value.trim()) + '&e=' + enc(g('endpoint').value.trim()) + '&net=' + enc(g('net').value.trim()));
+}
+
+function addPeer() {
+  var n = g('newname').value.trim();
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(n)) { show('ERREUR: nom invalide (lettres, chiffres, - et _ uniquement)'); return; }
+  post('a=add&n=' + enc(n) + '&k=' + (g('newkeep').checked ? 1 : 0) + '&f=' + (g('newfull').checked ? 1 : 0), function (r) {
+    if (r.ok) { g('newname').value = ''; g('newkeep').checked = false; g('newfull').checked = false; showQR(n); }
+  });
+}
+
+function delPeer(n) {
+  if (!confirm('Supprimer le client « ' + n + ' » ? Il ne pourra plus se connecter.')) return;
+  post('a=del&n=' + enc(n));
+}
+
+function confUrl(n) { return 'cgi-bin/wgserver.cgi?a=conf&n=' + enc(n); }
+
+function showQR(n) {
+  var x = new XMLHttpRequest();
+  x.open('GET', confUrl(n) + '&t=' + Date.now(), true);
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    if (x.responseText.indexOf('ERREUR') === 0) { show(x.responseText); return; }
+    var q = qrcode(0, 'L');
+    q.addData(x.responseText);
+    q.make();
+    g('qr').innerHTML = q.createSvgTag(4, 8);
+    g('qrtitle').textContent = 'Client : ' + n;
+    g('qrbox').style.display = 'block';
+    g('qrbox').scrollIntoView();
+  };
+  x.send();
+}
+
+function size(b) {
+  b = Number(b) || 0;
+  if (b < 1024) return b + ' o';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' Ko';
+  if (b < 1073741824) return (b / 1048576).toFixed(1) + ' Mo';
+  return (b / 1073741824).toFixed(2) + ' Go';
+}
+
+function ago(s) {
+  if (s < 60) return 'il y a ' + s + ' s';
+  if (s < 3600) return 'il y a ' + Math.floor(s / 60) + ' min';
+  if (s < 86400) return 'il y a ' + Math.floor(s / 3600) + ' h';
+  return 'il y a ' + Math.floor(s / 86400) + ' j';
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+
+function render() {
+  g('ver').textContent = data.version;
+  g('state').textContent = data.running ? 'Actif' : 'Arrêté';
+  g('state').className = 'badge ' + (data.running ? 'on' : 'off');
+  if (document.activeElement !== g('port')) g('port').value = data.port;
+  if (document.activeElement !== g('endpoint')) g('endpoint').value = data.endpoint;
+  if (document.activeElement !== g('net')) g('net').value = data.net;
+  g('lan').textContent = data.lan;
+  var h = '';
+  if (!data.peers.length) h = '<tr><td colspan="7">Aucun client pour l\'instant.</td></tr>';
+  for (var i = 0; i < data.peers.length; i++) {
+    var p = data.peers[i];
+    var age = p.handshake ? data.now - p.handshake : -1;
+    var on = age >= 0 && age < 180;
+    var opts = [];
+    if (p.keepalive) opts.push('connexion permanente');
+    opts.push(p.full ? 'tout le trafic' : 'réseau maison');
+    h += '<tr><td><b>' + esc(p.name) + '</b></td><td>' + esc(p.ip) + '</td>' +
+      '<td><span class="dot" style="background:' + (on ? '#2e8b3a' : '#bbb') + '"></span>' + (on ? 'Connecté' : 'Inactif') +
+      (on && p.endpoint ? '<br><span class="hint">' + esc(p.endpoint) + '</span>' : '') + '</td>' +
+      '<td>' + (age >= 0 ? ago(age) : 'jamais') + '</td>' +
+      '<td>' + size(p.rx) + ' / ' + size(p.tx) + '</td>' +
+      '<td class="hint">' + opts.join(', ') + '</td>' +
+      '<td><a href="' + confUrl(p.name) + '"><button>Fichier .conf</button></a>' +
+      '<button class="sec" onclick="showQR(\'' + esc(p.name) + '\')">QR code</button>' +
+      '<button class="danger" onclick="delPeer(\'' + esc(p.name) + '\')">Supprimer</button></td></tr>';
+  }
+  g('peers').innerHTML = h;
+}
+
+function load() {
+  var x = new XMLHttpRequest();
+  x.open('GET', 'cgi-bin/wgserver.cgi?a=status&t=' + Date.now(), true);
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    try { data = JSON.parse(x.responseText); render(); }
+    catch (e) { show('ERREUR: impossible de lire l\'état du serveur'); }
+  };
+  x.send();
+}
+
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>
